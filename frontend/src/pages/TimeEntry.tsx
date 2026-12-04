@@ -162,15 +162,32 @@ export default function TimeEntry() {
     ?.slice()
     .sort((a, b) => b.start_date.localeCompare(a.start_date))
 
+  // The period containing today and (optionally) the one immediately before it —
+  // used to widen the date picker so users can backfill the prior week if its
+  // timesheet is still editable.
+  const currentPeriod = availablePeriods?.find(
+    (pp) => pp.start_date <= today && pp.end_date >= today
+  )
+  const priorPeriod = currentPeriod && availablePeriods
+    ? availablePeriods.find((pp) => pp.end_date < currentPeriod.start_date)
+    : undefined
+
   // Auto-select the period containing today, or the most recent one
   useEffect(() => {
     if (availablePeriods && availablePeriods.length > 0 && !selectedPeriodId) {
-      const currentPeriod = availablePeriods.find(
-        (pp) => pp.start_date <= today && pp.end_date >= today
-      )
       setSelectedPeriodId(currentPeriod?.id ?? availablePeriods[0].id)
     }
-  }, [availablePeriods, selectedPeriodId])
+  }, [availablePeriods, selectedPeriodId, currentPeriod])
+
+  // Check whether a timesheet already exists for the prior period (without
+  // creating one). If it exists and is not editable, we won't widen the picker.
+  const { data: priorTimesheetList } = useQuery({
+    queryKey: ['timesheets', 'mine', priorPeriod?.id],
+    queryFn: () => api.getTimesheets({ pay_period_id: priorPeriod!.id }),
+    enabled: !!priorPeriod?.id && !timesheetParam,
+  })
+  const priorTimesheetExisting = priorTimesheetList?.[0]
+  const priorPeriodEditable = !!priorPeriod && (!priorTimesheetExisting || isTimesheetEditable(priorTimesheetExisting.status))
 
   // When a specific timesheet is passed, use it directly; otherwise use period-based lookup
   const { data: timesheet } = useQuery({
@@ -280,11 +297,11 @@ export default function TimeEntry() {
   }, [siteCodes, currentJobCodeId, setValue])
 
   const createEntryMutation = useMutation({
-    mutationFn: (data: TimeEntryCreate) =>
-      api.createTimeEntry(timesheet!.id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['timeEntries', timesheet!.id] })
-      queryClient.invalidateQueries({ queryKey: ['timesheet', timesheet!.id] })
+    mutationFn: (args: { timesheetId: string; entry: TimeEntryCreate }) =>
+      api.createTimeEntry(args.timesheetId, args.entry),
+    onSuccess: (_result, args) => {
+      queryClient.invalidateQueries({ queryKey: ['timeEntries', args.timesheetId] })
+      queryClient.invalidateQueries({ queryKey: ['timesheet', args.timesheetId] })
       queryClient.invalidateQueries({ queryKey: ['currentTimesheet'] })
       navigate('/')
     },
@@ -293,7 +310,7 @@ export default function TimeEntry() {
     },
   })
 
-  const onSubmit = (data: FormData) => {
+  const onSubmit = async (data: FormData) => {
     if (!timesheet) return
 
     if (durationInputMode === 'by_times') {
@@ -331,7 +348,29 @@ export default function TimeEntry() {
       is_billable: true,
     }
 
-    createEntryMutation.mutate(entry)
+    // Resolve which timesheet the entry belongs to based on the picked date so
+    // backfill into the prior pay period auto-routes to its timesheet.
+    let targetTimesheetId = timesheet.id
+    if (!timesheetParam && availablePeriods) {
+      const matching = availablePeriods.find(
+        (pp) => pp.start_date <= data.work_date && pp.end_date >= data.work_date
+      )
+      if (matching && matching.id !== timesheet.pay_period_id) {
+        try {
+          const target = await api.getTimesheetForPeriod(matching.id)
+          if (!isTimesheetEditable(target.status)) {
+            setError('That date falls in a timesheet that is no longer editable.')
+            return
+          }
+          targetTimesheetId = target.id
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to resolve timesheet for date')
+          return
+        }
+      }
+    }
+
+    createEntryMutation.mutate({ timesheetId: targetTimesheetId, entry })
   }
 
   const [showSiteRequest, setShowSiteRequest] = useState(false)
@@ -353,10 +392,32 @@ export default function TimeEntry() {
   }, [selectedClientId])
 
   const canEdit = isTimesheetEditable(timesheet?.status)
-  const maxWorkDate = getEntryDateMax(payPeriod?.end_date)
+  // When the form is scoped to a specific timesheet (via ?timesheet=), stay inside
+  // that period. Otherwise widen the picker to include the prior period if its
+  // timesheet is still editable, so users can backfill dates and have the entry
+  // auto-routed to the correct timesheet on save.
+  const widenToPriorPeriod = !timesheetParam && priorPeriodEditable && !!currentPeriod
+  const minWorkDate = widenToPriorPeriod
+    ? priorPeriod!.start_date
+    : payPeriod?.start_date
+  const maxWorkDate = widenToPriorPeriod
+    ? getEntryDateMax(currentPeriod!.end_date)
+    : getEntryDateMax(payPeriod?.end_date)
   const selectedWeek = billingWeeks?.find((week) => week.week_start_date <= workDate && week.week_end_date >= workDate)
   const isSelectedWeekLocked = !!selectedWeek && (selectedWeek.status === 'approved' || selectedWeek.status === 'billed')
   const canEditForm = canEdit && !isSelectedWeekLocked
+
+  // Keep the selected period in sync with the picked date so the timesheet and
+  // billing-week queries refetch for the correct period before the user submits.
+  useEffect(() => {
+    if (timesheetParam || !workDate || !availablePeriods) return
+    const matching = availablePeriods.find(
+      (pp) => pp.start_date <= workDate && pp.end_date >= workDate
+    )
+    if (matching && matching.id !== selectedPeriodId) {
+      setSelectedPeriodId(matching.id)
+    }
+  }, [workDate, availablePeriods, selectedPeriodId, timesheetParam])
 
   return (
     <div className="space-y-6">
@@ -442,12 +503,12 @@ export default function TimeEntry() {
             {...register('work_date', { required: 'Date is required' })}
             className="input"
             disabled={!canEditForm}
-            min={payPeriod?.start_date}
+            min={minWorkDate}
             max={maxWorkDate}
           />
           {payPeriod && (
             <p className="text-gray-500 text-xs mt-1">
-              Valid dates: {payPeriod.start_date} to {maxWorkDate ?? payPeriod.end_date}
+              Valid dates: {minWorkDate ?? payPeriod.start_date} to {maxWorkDate ?? payPeriod.end_date}
             </p>
           )}
           {errors.work_date && (

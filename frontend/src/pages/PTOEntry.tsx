@@ -37,16 +37,37 @@ export default function PTOEntry() {
     enabled: !timesheetParam,
   })
 
+  const today = format(new Date(), 'yyyy-MM-dd')
+  const availablePeriods = recentPeriods
+    ?.slice()
+    .sort((a, b) => b.start_date.localeCompare(a.start_date))
+
+  // The period containing today and (optionally) the one immediately before it —
+  // used to widen the date picker so users can backfill the prior week if its
+  // timesheet is still editable.
+  const currentPeriod = availablePeriods?.find(
+    (pp) => pp.start_date <= today && pp.end_date >= today
+  )
+  const priorPeriod = currentPeriod && availablePeriods
+    ? availablePeriods.find((pp) => pp.end_date < currentPeriod.start_date)
+    : undefined
+
   // Determine which period is "current" (contains today)
   useEffect(() => {
-    if (recentPeriods && recentPeriods.length > 0 && !selectedPeriodId) {
-      const today = format(new Date(), 'yyyy-MM-dd')
-      const current = recentPeriods.find(
-        (pp) => pp.start_date <= today && pp.end_date >= today
-      )
-      setSelectedPeriodId(current?.id ?? recentPeriods[0].id)
+    if (availablePeriods && availablePeriods.length > 0 && !selectedPeriodId) {
+      setSelectedPeriodId(currentPeriod?.id ?? availablePeriods[0].id)
     }
-  }, [recentPeriods, selectedPeriodId])
+  }, [availablePeriods, selectedPeriodId, currentPeriod])
+
+  // Check whether a timesheet already exists for the prior period (without
+  // creating one). If it exists and is not editable, we won't widen the picker.
+  const { data: priorTimesheetList } = useQuery({
+    queryKey: ['timesheets', 'mine', priorPeriod?.id],
+    queryFn: () => api.getTimesheets({ pay_period_id: priorPeriod!.id }),
+    enabled: !!priorPeriod?.id && !timesheetParam,
+  })
+  const priorTimesheetExisting = priorTimesheetList?.[0]
+  const priorPeriodEditable = !!priorPeriod && (!priorTimesheetExisting || isTimesheetEditable(priorTimesheetExisting.status))
 
   // When a specific timesheet is passed, use it directly; otherwise use period-based lookup
   const { data: timesheet } = useQuery({
@@ -85,11 +106,11 @@ export default function PTOEntry() {
   })
 
   const createPTOMutation = useMutation({
-    mutationFn: (data: FormData) =>
-      api.createPTOEntry(timesheet!.id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ptoEntries', timesheet!.id] })
-      queryClient.invalidateQueries({ queryKey: ['timesheet', timesheet!.id] })
+    mutationFn: (args: { timesheetId: string; data: FormData }) =>
+      api.createPTOEntry(args.timesheetId, args.data),
+    onSuccess: (_result, args) => {
+      queryClient.invalidateQueries({ queryKey: ['ptoEntries', args.timesheetId] })
+      queryClient.invalidateQueries({ queryKey: ['timesheet', args.timesheetId] })
       queryClient.invalidateQueries({ queryKey: ['currentTimesheet'] })
       navigate('/')
     },
@@ -98,17 +119,58 @@ export default function PTOEntry() {
     },
   })
 
-  const onSubmit = (data: FormData) => {
+  const onSubmit = async (data: FormData) => {
     if (!timesheet) return
-    createPTOMutation.mutate(data)
+
+    // Resolve which timesheet the PTO belongs to based on the picked date so
+    // backfill into the prior pay period auto-routes to its timesheet.
+    let targetTimesheetId = timesheet.id
+    if (!timesheetParam && availablePeriods) {
+      const matching = availablePeriods.find(
+        (pp) => pp.start_date <= data.pto_date && pp.end_date >= data.pto_date
+      )
+      if (matching && matching.id !== timesheet.pay_period_id) {
+        try {
+          const target = await api.getTimesheetForPeriod(matching.id)
+          if (!isTimesheetEditable(target.status)) {
+            setError('That date falls in a timesheet that is no longer editable.')
+            return
+          }
+          targetTimesheetId = target.id
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to resolve timesheet for date')
+          return
+        }
+      }
+    }
+
+    createPTOMutation.mutate({ timesheetId: targetTimesheetId, data })
   }
 
   const canEdit = isTimesheetEditable(timesheet?.status)
-  const maxPTODate = getEntryDateMax(payPeriod?.end_date)
+  const widenToPriorPeriod = !timesheetParam && priorPeriodEditable && !!currentPeriod
+  const minPTODate = widenToPriorPeriod
+    ? priorPeriod!.start_date
+    : payPeriod?.start_date
+  const maxPTODate = widenToPriorPeriod
+    ? getEntryDateMax(currentPeriod!.end_date)
+    : getEntryDateMax(payPeriod?.end_date)
   const selectedPtoDate = watch('pto_date')
   const selectedWeek = billingWeeks?.find((week) => week.week_start_date <= selectedPtoDate && week.week_end_date >= selectedPtoDate)
   const isSelectedWeekLocked = !!selectedWeek && (selectedWeek.status === 'approved' || selectedWeek.status === 'billed')
   const canEditForm = canEdit && !isSelectedWeekLocked
+
+  // Keep the selected period in sync with the picked date so the timesheet and
+  // billing-week queries refetch for the correct period before the user submits.
+  useEffect(() => {
+    if (timesheetParam || !selectedPtoDate || !availablePeriods) return
+    const matching = availablePeriods.find(
+      (pp) => pp.start_date <= selectedPtoDate && pp.end_date >= selectedPtoDate
+    )
+    if (matching && matching.id !== selectedPeriodId) {
+      setSelectedPeriodId(matching.id)
+    }
+  }, [selectedPtoDate, availablePeriods, selectedPeriodId, timesheetParam])
 
   return (
     <div className="space-y-6">
@@ -141,15 +203,12 @@ export default function PTOEntry() {
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         {/* Pay Period Selector */}
-        {!timesheetParam && recentPeriods && recentPeriods.length > 1 && (
+        {!timesheetParam && availablePeriods && availablePeriods.length > 1 && (
           <div>
             <label className="label">Pay Period</label>
             <div className="grid grid-cols-1 gap-2">
-              {recentPeriods
-                .slice()
-                .sort((a, b) => b.start_date.localeCompare(a.start_date))
+              {availablePeriods
                 .map((pp) => {
-                  const today = format(new Date(), 'yyyy-MM-dd')
                   const isCurrentPeriod = pp.start_date <= today && pp.end_date >= today
                   const isClosed = pp.status === 'closed'
                   const graceDaysLeft = isClosed ? 7 - differenceInCalendarDays(new Date(), parseISO(pp.end_date)) : 0
@@ -198,12 +257,12 @@ export default function PTOEntry() {
             {...register('pto_date', { required: 'Date is required' })}
             className="input"
             disabled={!canEditForm}
-            min={payPeriod?.start_date}
+            min={minPTODate}
             max={maxPTODate}
           />
           {payPeriod && (
             <p className="text-gray-500 text-xs mt-1">
-              Valid dates: {payPeriod.start_date} to {maxPTODate ?? payPeriod.end_date}
+              Valid dates: {minPTODate ?? payPeriod.start_date} to {maxPTODate ?? payPeriod.end_date}
             </p>
           )}
           {errors.pto_date && (
