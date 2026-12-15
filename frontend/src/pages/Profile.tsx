@@ -96,6 +96,15 @@ export default function Profile() {
         </div>
       </div>
 
+      {(user.is_manager || user.is_admin) && (
+        <div className="card p-4 space-y-2">
+          <h3 className="font-semibold text-gray-900">Time Off</h3>
+          <Link to="/time-off/team" className="btn-secondary text-center text-sm w-full">
+            Team balances, holidays and time-off rules
+          </Link>
+        </div>
+      )}
+
       {/* Admin Links */}
       {user.is_admin && (
         <div className="card p-4 space-y-2">
@@ -106,6 +115,7 @@ export default function Profile() {
             <Link to="/service-types" className="btn-secondary text-center text-sm">Service Types</Link>
             <Link to="/locations" className="btn-secondary text-center text-sm">Locations</Link>
             <Link to="/pay-periods" className="btn-secondary text-center text-sm">Pay Periods</Link>
+            <Link to="/pay-calendar" className="btn-secondary text-center text-sm">Work Week</Link>
             {user.is_super_admin && (
               <Link to="/companies" className="btn-secondary text-center text-sm">Companies</Link>
             )}

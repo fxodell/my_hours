@@ -1,6 +1,9 @@
 """
 Ensure open weekly pay periods exist for all active companies (groups A and B).
 
+Weeks start on the company's pay policy week start day, or Sunday (Sun-Sat weeks) if the
+company has no pay policy. Existing Mon-Sun weeks are bridged, never overlapped.
+
 Idempotent: skips periods that already exist for a company/group/start date.
 Intended to run daily via cron so the current week is always available.
 
@@ -44,43 +47,47 @@ from sqlalchemy import select
 from app.core.database import SyncSessionLocal
 from app.models.company import Company
 from app.models.pay_period import PayPeriod
+from app.models.pay_policy import PayPolicy
+from app.services.pay_calendar import DEFAULT_WEEK_START_DAY, plan_weekly_periods, uncovered_ranges
 
 PERIOD_GROUPS = ("A", "B")
 DEFAULT_WEEKS = 8
 
 
-def monday_of_week(day: date) -> date:
-    return day - timedelta(days=day.weekday())
+def company_week_start_day(session, company: Company) -> int:
+    policy = session.execute(select(PayPolicy).where(PayPolicy.company_id == company.id)).scalar_one_or_none()
+    return policy.week_start_day if policy else DEFAULT_WEEK_START_DAY
 
 
-def ensure_pay_periods(session, company: Company, start_date: date, weeks: int) -> list[PayPeriod]:
+def ensure_pay_periods(session, company: Company, today: date, weeks: int) -> list[PayPeriod]:
+    """Weekly periods from the week containing `today`, on the company's week start day.
+
+    Bridges from legacy periods (e.g. Mon-Sun) without overlapping any existing period.
+    """
     created: list[PayPeriod] = []
+    week_start_day = company_week_start_day(session, company)
 
     for period_group in PERIOD_GROUPS:
-        for i in range(weeks):
-            period_start = start_date + timedelta(days=7 * i)
-            period_end = period_start + timedelta(days=6)
-
+        for week_start_date, week_end_date in plan_weekly_periods(week_start_day, today, weeks):
             existing = session.execute(
-                select(PayPeriod).where(
+                select(PayPeriod.start_date, PayPeriod.end_date).where(
                     PayPeriod.company_id == company.id,
-                    PayPeriod.start_date == period_start,
                     PayPeriod.period_group == period_group,
+                    PayPeriod.start_date <= week_end_date,
+                    PayPeriod.end_date >= week_start_date,
                 )
-            ).scalar_one_or_none()
-
-            if existing:
-                continue
-
-            pay_period = PayPeriod(
-                company_id=company.id,
-                period_group=period_group,
-                start_date=period_start,
-                end_date=period_end,
-                status="open",
-            )
-            session.add(pay_period)
-            created.append(pay_period)
+            ).all()
+            for period_start, period_end in uncovered_ranges(week_start_date, week_end_date, [tuple(r) for r in existing]):
+                pay_period = PayPeriod(
+                    company_id=company.id,
+                    period_group=period_group,
+                    start_date=period_start,
+                    end_date=period_end,
+                    status="open",
+                )
+                session.add(pay_period)
+                session.flush()
+                created.append(pay_period)
 
     return created
 
@@ -91,7 +98,7 @@ def main() -> int:
         "--weeks",
         type=int,
         default=int(os.environ.get("PAY_PERIOD_WEEKS", DEFAULT_WEEKS)),
-        help=f"Number of weekly periods to ensure from the current Monday (default: {DEFAULT_WEEKS})",
+        help=f"Number of weekly periods to ensure from the current week (default: {DEFAULT_WEEKS})",
     )
     args = parser.parse_args()
 
@@ -99,7 +106,7 @@ def main() -> int:
         print("ERROR --weeks must be at least 1", file=sys.stderr)
         return 1
 
-    start_date = monday_of_week(date.today())
+    today = date.today()
     total_created = 0
 
     with SyncSessionLocal() as session:
@@ -114,7 +121,7 @@ def main() -> int:
             return 0
 
         for company in companies:
-            created = ensure_pay_periods(session, company, start_date, args.weeks)
+            created = ensure_pay_periods(session, company, today, args.weeks)
             if created:
                 session.commit()
                 for period in created:
@@ -124,7 +131,7 @@ def main() -> int:
                     )
                 total_created += len(created)
             else:
-                print(f"Up to date: {company.slug} ({args.weeks} weeks from {start_date})")
+                print(f"Up to date: {company.slug} ({args.weeks} weeks from {today})")
 
     print(f"Done. Created {total_created} pay period(s).")
     return 0

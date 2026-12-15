@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.api import auth, companies, clients, locations, service_types, employees, timesheets, pay_periods, reports, site_requests
+from app.api import auth, companies, clients, locations, service_types, employees, timesheets, pay_periods, reports, site_requests, pto
 
 app = FastAPI(
     title=settings.app_name,
@@ -34,6 +34,7 @@ app.include_router(timesheets.router, prefix="/api")
 app.include_router(pay_periods.router, prefix="/api")
 app.include_router(reports.router, prefix="/api")
 app.include_router(site_requests.router, prefix="/api")
+app.include_router(pto.router, prefix="/api")
 
 
 @app.get("/api/health")

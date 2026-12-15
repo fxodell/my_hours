@@ -163,14 +163,16 @@ function BillingPreview({ data }: { data: BillingReport }) {
   )
 }
 
-function getISOWeekKey(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00')
-  // ISO week: Monday-based. Use local methods consistently to avoid timezone mismatches.
-  const tmp = new Date(d.getTime())
-  tmp.setDate(tmp.getDate() + 4 - (tmp.getDay() || 7))
-  const yearStart = new Date(tmp.getFullYear(), 0, 1)
-  const weekNo = Math.ceil(((tmp.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)
-  return `${tmp.getFullYear()}-W${String(weekNo).padStart(2, '0')}`
+/**
+ * First day (YYYY-MM-DD) of the timesheet week containing dateStr; matches the backend's weekly_totals keys.
+ * weekStartDay uses Python numbering (0 = Monday ... 6 = Sunday); default 6 = Sun-Sat weeks.
+ */
+function getWeekKey(dateStr: string, weekStartDay = 6): string {
+  // Work in UTC so DST changes can't shift the date.
+  const d = new Date(dateStr + 'T00:00:00Z')
+  const pyWeekday = (d.getUTCDay() + 6) % 7 // JS: 0 = Sunday; Python: 0 = Monday
+  d.setUTCDate(d.getUTCDate() - ((pyWeekday - weekStartDay + 7) % 7))
+  return d.toISOString().slice(0, 10)
 }
 
 type DisplayRow =
@@ -191,7 +193,7 @@ function buildDisplayRows(data: DetailReport): DisplayRow[] {
   for (const row of rows) {
     const eid = row.employee_id
     const d = row.work_date
-    const wk = getISOWeekKey(d)
+    const wk = getWeekKey(d, data.week_start_day)
 
     // Employee changed — flush previous day/week
     if (prevEid !== null && eid !== prevEid) {
@@ -275,7 +277,7 @@ function DetailPreview({ data }: { data: DetailReport }) {
             if (item.kind === 'weekly_total') {
               return (
                 <tr key={`wt-${i}`} className="bg-gray-200 font-bold text-sm">
-                  <Td colSpan={7} className="text-right">Weekly Total ({item.week})</Td>
+                  <Td colSpan={7} className="text-right">Weekly Total (week of {item.week})</Td>
                   <Td><Num v={item.hours} /></Td>
                   <Td>{'\u00A0'}</Td>
                 </tr>

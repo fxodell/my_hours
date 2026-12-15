@@ -92,8 +92,10 @@ export interface DetailReport {
   }
   /** Per-employee daily hour totals: { employee_id: { "YYYY-MM-DD": hours } } */
   daily_totals?: Record<string, Record<string, number>>
-  /** Per-employee weekly hour totals: { employee_id: { "YYYY-WNN": hours } } */
+  /** Per-employee weekly hour totals: { employee_id: { "YYYY-MM-DD" (first day of the week): hours } } */
   weekly_totals?: Record<string, Record<string, number>>
+  /** First day of the company's timesheet week: 0 = Monday ... 6 = Sunday */
+  week_start_day?: number
   data: DetailRow[]
 }
 

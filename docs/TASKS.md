@@ -10,6 +10,8 @@
 - [x] Fix test infrastructure: replace session-scoped engine with function-scoped transactions to avoid unique constraint collisions
 
 ## Backlog
+- [ ] Confirm PTO policy interpretations with payroll (docs/PTO_POLICY_NOTES.md), then enter official starting balances as `set` adjustments
+- [ ] Add `eslint` and its plugins to frontend devDependencies so `npm run lint` works
 - [ ] Replace development email logger with configurable SMTP/provider implementation
 - [ ] Add QuickBooks export/invoicing integration path
 - [ ] Add audit logging for status transitions and sensitive admin actions
@@ -22,6 +24,8 @@
 - [ ] Verify PWA icon files exist in public directory (pwa-192x192.png, pwa-512x512.png)
 
 ## Completed
+- [x] Default week start is Sunday (Sun-Sat) for companies without a pay policy; still configurable per company on a new admin page (Administration > Work Week, `/pay-calendar`; moved out of Time Off - Team, cycle end dates follow the chosen start day); report weekly subtotals follow the company week (ADR-012 amended)
+- [x] Time-off balances (ADR-012): pay_policies / company_holidays / pto_adjustments + employees.pto_eligible, balance service and /api/pto endpoints, Sun-Sat week start per company with bridge periods, Time Off page, Dashboard card, Add PTO balance hint, Time Off - Team page (balances, adjustments, holidays, policy), 20 tests
 - [x] Billing week workflow: BillingWeek model with auto-creation per timesheet, status transitions (open → submitted → approved → billed, with reopen), entry locking for approved/billed weeks, manager billing week management endpoints, frontend billing week status cards and actions on TimesheetDetail page
 - [x] Super admin role: is_super_admin flag on Employee, CurrentSuperAdmin dependency, cross-company data access via resolve_company_id(), CompanyContext + CompanySelector for frontend company switching, SuperAdminRoute guard
 - [x] Company management UI: Companies CRUD page (super-admin only) with create/edit/deactivate, slug validation, active/inactive filter

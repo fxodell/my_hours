@@ -23,6 +23,9 @@ import LocationLookup from './pages/LocationLookup'
 import Profile from './pages/Profile'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
+import TimeOff from './pages/TimeOff'
+import TimeOffAdmin from './pages/TimeOffAdmin'
+import PayCalendar from './pages/PayCalendar'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth()
@@ -114,6 +117,15 @@ export default function App() {
         <Route index element={<Dashboard />} />
         <Route path="entry" element={<TimeEntry />} />
         <Route path="pto" element={<PTOEntry />} />
+        <Route path="time-off" element={<TimeOff />} />
+        <Route
+          path="time-off/team"
+          element={
+            <ManagerRoute>
+              <TimeOffAdmin />
+            </ManagerRoute>
+          }
+        />
         <Route path="timesheets" element={<Timesheets />} />
         <Route path="timesheets/:id" element={<TimesheetDetail />} />
         <Route path="timesheets/:timesheetId/entries/:entryId/edit" element={<TimeEntryEdit />} />
@@ -164,6 +176,14 @@ export default function App() {
           element={
             <AdminRoute>
               <PayPeriodsPage />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="pay-calendar"
+          element={
+            <AdminRoute>
+              <PayCalendar />
             </AdminRoute>
           }
         />

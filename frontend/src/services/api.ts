@@ -1,4 +1,7 @@
 import type { User, Company, Client, ServiceType, PayPeriod, Timesheet, BillingWeek, TimeEntry, PTOEntry, TimeEntryCreate, Location, JobCode, SiteRequest, SiteRequestCreate } from '../types'
+import type {
+  PTOBalance, PTOBalanceRow, PayPolicy, PayPolicyUpdate, CompanyHoliday, PTOAdjustment, PTOAdjustmentCreate,
+} from '../types/pto'
 
 const API_BASE = '/api'
 
@@ -407,6 +410,7 @@ export async function createEmployee(data: {
   hourly_rate?: number
   is_manager?: boolean
   is_admin?: boolean
+  pto_eligible?: boolean
 }): Promise<User> {
   return fetchApi<User>('/employees', {
     method: 'POST',
@@ -420,11 +424,13 @@ export async function updateEmployee(
     email: string
     first_name: string
     last_name: string
+    hire_date: string
     pay_period_group: string
     hourly_rate: number
     is_manager: boolean
     is_admin: boolean
     is_active: boolean
+    pto_eligible: boolean
   }>
 ): Promise<User> {
   return fetchApi<User>(`/employees/${id}`, {
@@ -769,4 +775,65 @@ export async function resetPassword(token: string, newPassword: string): Promise
     throw new ApiError(response.status, error.detail)
   }
   return response.json()
+}
+
+// ---------------------------------------------------------------------------- time-off balances
+
+function query(params: Record<string, string | number | undefined | null>): string {
+  const q = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') q.set(k, String(v))
+  })
+  const s = q.toString()
+  return s ? `?${s}` : ''
+}
+
+export async function getPTOBalance(params: { employee_id?: string; as_of?: string } = {}): Promise<PTOBalance> {
+  return fetchApi<PTOBalance>(`/pto/balance${query(params)}`)
+}
+
+export async function getPTOBalances(params: { as_of?: string; company_id?: string } = {}): Promise<PTOBalanceRow[]> {
+  return fetchApi<PTOBalanceRow[]>(`/pto/balances${query(params)}`)
+}
+
+export async function getPayPolicy(companyId?: string): Promise<PayPolicy> {
+  return fetchApi<PayPolicy>(`/pto/policy${query({ company_id: companyId })}`)
+}
+
+export async function updatePayPolicy(data: PayPolicyUpdate, companyId?: string): Promise<PayPolicy> {
+  return fetchApi<PayPolicy>(`/pto/policy${query({ company_id: companyId })}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function getHolidays(year?: number, companyId?: string): Promise<CompanyHoliday[]> {
+  return fetchApi<CompanyHoliday[]>(`/pto/holidays${query({ year, company_id: companyId })}`)
+}
+
+export async function addHoliday(data: { holiday_date: string; name: string }, companyId?: string): Promise<CompanyHoliday> {
+  return fetchApi<CompanyHoliday>(`/pto/holidays${query({ company_id: companyId })}`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function addStandardHolidays(year: number, companyId?: string): Promise<CompanyHoliday[]> {
+  return fetchApi<CompanyHoliday[]>(`/pto/holidays/standard${query({ year, company_id: companyId })}`, { method: 'POST' })
+}
+
+export async function deleteHoliday(id: string): Promise<void> {
+  return fetchApi<void>(`/pto/holidays/${id}`, { method: 'DELETE' })
+}
+
+export async function getPTOAdjustments(employeeId?: string): Promise<PTOAdjustment[]> {
+  return fetchApi<PTOAdjustment[]>(`/pto/adjustments${query({ employee_id: employeeId })}`)
+}
+
+export async function addPTOAdjustment(data: PTOAdjustmentCreate): Promise<PTOAdjustment> {
+  return fetchApi<PTOAdjustment>('/pto/adjustments', { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function deletePTOAdjustment(id: string): Promise<void> {
+  return fetchApi<void>(`/pto/adjustments/${id}`, { method: 'DELETE' })
 }

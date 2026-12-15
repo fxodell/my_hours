@@ -15,6 +15,8 @@ from app.models.client import Client
 from app.models.service_type import ServiceType
 from app.models.pay_period import PayPeriod
 from app.api.deps import DB, CurrentUser, CurrentManager, resolve_company_id
+from app.services.pay_calendar import DEFAULT_WEEK_START_DAY, week_start
+from app.services.pto_balance import Rules, get_policy
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -657,8 +659,12 @@ def _insert_subtotal_rows(
     rows: list[dict],
     daily_totals: dict[str, dict[str, float]],
     weekly_totals: dict[str, dict[str, float]],
+    week_start_day: int = DEFAULT_WEEK_START_DAY,
 ) -> list[dict]:
-    """Insert daily-total and weekly-total rows into sorted detail rows for CSV/Excel."""
+    """Insert daily-total and weekly-total rows into sorted detail rows for CSV/Excel.
+
+    Weekly totals are keyed by the week's first day (YYYY-MM-DD) for the company's week start day.
+    """
     if not rows:
         return rows
 
@@ -680,9 +686,7 @@ def _insert_subtotal_rows(
     for row in rows:
         eid = row["employee_id"]
         d = row["work_date"]
-        dt = date.fromisoformat(d)
-        iso_year, iso_week, _ = dt.isocalendar()
-        wk = f"{iso_year}-W{iso_week:02d}"
+        wk = week_start(date.fromisoformat(d), week_start_day).isoformat()
 
         # Detect employee change — flush previous employee's last day/week.
         if prev_eid is not None and eid != prev_eid:
@@ -693,7 +697,7 @@ def _insert_subtotal_rows(
                 ))
             if prev_week and prev_eid in weekly_totals:
                 result.append(_blank_row(
-                    f"Weekly Total ({prev_week})",
+                    f"Weekly Total (week of {prev_week})",
                     weekly_totals[prev_eid].get(prev_week, 0),
                 ))
             prev_date = None
@@ -709,7 +713,7 @@ def _insert_subtotal_rows(
         # Detect week change within same employee — emit weekly total.
         if prev_eid == eid and prev_week is not None and wk != prev_week:
             result.append(_blank_row(
-                f"Weekly Total ({prev_week})",
+                f"Weekly Total (week of {prev_week})",
                 weekly_totals[eid].get(prev_week, 0),
             ))
 
@@ -726,7 +730,7 @@ def _insert_subtotal_rows(
         ))
     if prev_week and prev_eid and prev_eid in weekly_totals:
         result.append(_blank_row(
-            f"Weekly Total ({prev_week})",
+            f"Weekly Total (week of {prev_week})",
             weekly_totals[prev_eid].get(prev_week, 0),
         ))
 
@@ -1016,7 +1020,13 @@ async def _run_detail_report(
 
     # Build daily and weekly totals keyed by (employee_id, date/week).
     # daily_totals: { employee_id: { "YYYY-MM-DD": hours } }
-    # weekly_totals: { employee_id: { "YYYY-WNN": hours } }
+    # weekly_totals: { employee_id: { "YYYY-MM-DD" (first day of the week): hours } }
+    # Weeks follow the company's week start day (Sunday when the company has no pay policy).
+    week_start_day = (
+        Rules.from_policy(await get_policy(db, company_id)).week_start_day
+        if company_id is not None
+        else DEFAULT_WEEK_START_DAY
+    )
     daily_totals: dict[str, dict[str, float]] = {}
     weekly_totals: dict[str, dict[str, float]] = {}
     for r in rows:
@@ -1025,10 +1035,7 @@ async def _run_detail_report(
         h = float(r["hours"])
         daily_totals.setdefault(eid, {})
         daily_totals[eid][d] = daily_totals[eid].get(d, 0.0) + h
-        # ISO week key: parse date and get isocalendar week
-        dt = date.fromisoformat(d)
-        iso_year, iso_week, _ = dt.isocalendar()
-        wk = f"{iso_year}-W{iso_week:02d}"
+        wk = week_start(date.fromisoformat(d), week_start_day).isoformat()
         weekly_totals.setdefault(eid, {})
         weekly_totals[eid][wk] = weekly_totals[eid].get(wk, 0.0) + h
 
@@ -1042,11 +1049,12 @@ async def _run_detail_report(
             "grand_total": grand_total,
             "daily_totals": daily_totals,
             "weekly_totals": weekly_totals,
+            "week_start_day": week_start_day,
             "data": rows,
         }
 
     # For CSV/Excel, insert subtotal rows into the data.
-    export_rows = _insert_subtotal_rows(rows, daily_totals, weekly_totals)
+    export_rows = _insert_subtotal_rows(rows, daily_totals, weekly_totals, week_start_day)
     df = pd.DataFrame(export_rows) if export_rows else pd.DataFrame()
 
     if format_param == "csv":

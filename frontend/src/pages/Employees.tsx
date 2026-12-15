@@ -18,6 +18,7 @@ interface EmployeeFormData {
   is_manager: boolean
   is_admin: boolean
   is_active?: boolean
+  pto_eligible: boolean
 }
 
 export default function Employees() {
@@ -36,6 +37,7 @@ export default function Employees() {
     hourly_rate: undefined,
     is_manager: false,
     is_admin: false,
+    pto_eligible: true,
   })
   const [error, setError] = useState('')
   const [resetPasswordTarget, setResetPasswordTarget] = useState<User | null>(null)
@@ -122,6 +124,7 @@ export default function Employees() {
       hourly_rate: undefined,
       is_manager: false,
       is_admin: false,
+      pto_eligible: true,
     })
     setError('')
   }
@@ -138,6 +141,7 @@ export default function Employees() {
       hourly_rate: undefined,
       is_manager: employee.is_manager,
       is_admin: employee.is_admin,
+      pto_eligible: employee.pto_eligible ?? true,
     })
     setShowForm(true)
   }
@@ -150,9 +154,11 @@ export default function Employees() {
         email: formData.email,
         first_name: formData.first_name,
         last_name: formData.last_name,
+        hire_date: formData.hire_date,
         pay_period_group: formData.pay_period_group,
         is_manager: formData.is_manager,
         is_admin: formData.is_admin,
+        pto_eligible: formData.pto_eligible,
       }
       updateMutation.mutate({ id: editingEmployee.id, data: updateData })
     } else {
@@ -303,6 +309,15 @@ export default function Employees() {
                   className="w-4 h-4 rounded border-gray-300 text-primary-600"
                 />
                 <span className="text-gray-700">Admin</span>
+              </label>
+              <label className="flex items-center gap-2" title="Full-time employees earn personal and sick time; part-time and temporary don't">
+                <input
+                  type="checkbox"
+                  checked={formData.pto_eligible}
+                  onChange={(e) => setFormData({ ...formData, pto_eligible: e.target.checked })}
+                  className="w-4 h-4 rounded border-gray-300 text-primary-600"
+                />
+                <span className="text-gray-700">Earns time off</span>
               </label>
             </div>
 

@@ -38,6 +38,8 @@ class Employee(Base, UUIDMixin, TimestampMixin):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_super_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Full-time employees earn personal/sick time; part-time and temporary employees do not.
+    pto_eligible: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
 
     # External system IDs
     engage_employee_id: Mapped[Optional[str]] = mapped_column(String(50))

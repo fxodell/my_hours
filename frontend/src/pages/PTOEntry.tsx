@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form'
 import { format, parseISO, differenceInCalendarDays } from 'date-fns'
 import * as api from '../services/api'
 import { getEntryDateMax, isTimesheetEditable, isTimesheetReadOnly } from '../timesheetStatus'
+import PTOBalanceHint from '../components/PTOBalanceHint'
 
 const PTO_TYPES = [
   { value: 'personal', label: 'Personal Time Off' },
@@ -75,6 +76,11 @@ export default function PTOEntry() {
     enabled: !!timesheet?.id,
   })
 
+  const { data: ptoBalance } = useQuery({
+    queryKey: ['ptoBalance', 'me'],
+    queryFn: () => api.getPTOBalance(),
+  })
+
   const { register, handleSubmit, watch, formState: { errors } } = useForm<FormData>({
     defaultValues: {
       pto_date: format(new Date(), 'yyyy-MM-dd'),
@@ -91,6 +97,7 @@ export default function PTOEntry() {
       queryClient.invalidateQueries({ queryKey: ['ptoEntries', timesheet!.id] })
       queryClient.invalidateQueries({ queryKey: ['timesheet', timesheet!.id] })
       queryClient.invalidateQueries({ queryKey: ['currentTimesheet'] })
+      queryClient.invalidateQueries({ queryKey: ['ptoBalance'] })
       navigate('/')
     },
     onError: (err) => {
@@ -236,6 +243,13 @@ export default function PTOEntry() {
             ))}
           </div>
         </div>
+
+        <PTOBalanceHint
+          type={watch('pto_type')}
+          date={selectedPtoDate}
+          hours={Number(watch('hours')) || 0}
+          balance={ptoBalance}
+        />
 
         {/* Hours */}
         <div>

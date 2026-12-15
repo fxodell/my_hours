@@ -18,6 +18,7 @@ class EmployeeBase(BaseSchema):
     is_admin: bool = False
     is_super_admin: bool = False
     is_active: bool = True
+    pto_eligible: bool = True
     engage_employee_id: Optional[str] = None
     quickbooks_employee_id: Optional[str] = None
 
@@ -38,6 +39,7 @@ class EmployeeUpdate(BaseModel):
     is_admin: Optional[bool] = None
     is_super_admin: Optional[bool] = None
     is_active: Optional[bool] = None
+    pto_eligible: Optional[bool] = None
     engage_employee_id: Optional[str] = None
     quickbooks_employee_id: Optional[str] = None
     password: Optional[str] = None
@@ -56,6 +58,7 @@ class EmployeeResponse(TimestampSchema):
     is_admin: bool
     is_super_admin: bool
     is_active: bool
+    pto_eligible: bool = True
     engage_employee_id: Optional[str] = None
     quickbooks_employee_id: Optional[str] = None
     full_name: str
@@ -74,6 +77,7 @@ class EmployeeSummaryResponse(TimestampSchema):
     is_admin: bool
     is_super_admin: bool
     is_active: bool
+    pto_eligible: bool = True
     full_name: str
     company_id: UUID
 

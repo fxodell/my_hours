@@ -6,7 +6,7 @@ from app.models.pay_period import PayPeriod
 
 
 @pytest.mark.asyncio
-async def test_billing_weeks_are_monday_sunday_pairs(
+async def test_billing_weeks_are_sunday_saturday_pairs(
     client,
     db_session,
     test_user,
@@ -15,8 +15,8 @@ async def test_billing_weeks_are_monday_sunday_pairs(
     pay_period = PayPeriod(
         company_id=test_user.company_id,
         period_group=test_user.pay_period_group,
-        start_date=date(2026, 3, 2),   # Monday
-        end_date=date(2026, 3, 15),    # Sunday
+        start_date=date(2026, 3, 1),   # Sunday
+        end_date=date(2026, 3, 14),    # Saturday
         status="open",
     )
     db_session.add(pay_period)
@@ -40,10 +40,10 @@ async def test_billing_weeks_are_monday_sunday_pairs(
     assert weeks_resp.status_code == 200
     weeks = weeks_resp.json()
     assert len(weeks) == 2
-    assert weeks[0]["week_start_date"] == "2026-03-02"
-    assert weeks[0]["week_end_date"] == "2026-03-08"
-    assert weeks[1]["week_start_date"] == "2026-03-09"
-    assert weeks[1]["week_end_date"] == "2026-03-15"
+    assert weeks[0]["week_start_date"] == "2026-03-01"
+    assert weeks[0]["week_end_date"] == "2026-03-07"
+    assert weeks[1]["week_start_date"] == "2026-03-08"
+    assert weeks[1]["week_end_date"] == "2026-03-14"
 
 
 @pytest.mark.asyncio
