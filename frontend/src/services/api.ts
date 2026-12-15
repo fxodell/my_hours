@@ -90,7 +90,79 @@ async function fetchApiBlob(
 }
 
 // Auth
-export async function login(email: string, password: string): Promise<{ access_token: string }> {
+/**
+ * Sign-in result: either access_token, or an mfa_token plus mfa_required (enter a code)
+ * or mfa_setup_required (admins must set up two-factor sign-in first).
+ */
+export interface LoginResult {
+  access_token: string | null
+  mfa_required: boolean
+  mfa_setup_required: boolean
+  mfa_token: string | null
+}
+
+export interface TwoFactorSetup {
+  secret: string
+  otpauth_uri: string
+  qr_svg: string
+}
+
+export interface TwoFactorEnabled {
+  backup_codes: string[]
+  access_token: string | null
+}
+
+export interface TwoFactorStatus {
+  enabled: boolean
+  required: boolean
+  backup_codes_left: number
+}
+
+/** POST without the auto-redirect on 401, for sign-in steps that use the short-lived mfa_token. */
+async function postSignInStep<T>(endpoint: string, body: unknown, bearer?: string): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (bearer) headers['Authorization'] = `Bearer ${bearer}`
+  const response = await fetch(`${API_BASE}${endpoint}`, { method: 'POST', headers, body: JSON.stringify(body ?? {}) })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Something went wrong' }))
+    throw new ApiError(response.status, typeof error.detail === 'string' ? error.detail : 'Something went wrong')
+  }
+  return response.json()
+}
+
+export async function verifyTwoFactor(mfaToken: string, code: string): Promise<LoginResult> {
+  return postSignInStep<LoginResult>('/auth/2fa/verify', { mfa_token: mfaToken, code })
+}
+
+/** Start 2FA setup. Pass the setup token during sign-in; omit it from Profile (uses the saved sign-in). */
+export async function startTwoFactorSetup(setupToken?: string): Promise<TwoFactorSetup> {
+  return postSignInStep<TwoFactorSetup>('/auth/2fa/setup', {}, setupToken ?? localStorage.getItem('token') ?? undefined)
+}
+
+export async function enableTwoFactor(code: string, setupToken?: string): Promise<TwoFactorEnabled> {
+  return postSignInStep<TwoFactorEnabled>('/auth/2fa/enable', { code }, setupToken ?? localStorage.getItem('token') ?? undefined)
+}
+
+export async function getTwoFactorStatus(): Promise<TwoFactorStatus> {
+  return fetchApi<TwoFactorStatus>('/auth/2fa/status')
+}
+
+export async function regenerateBackupCodes(code: string): Promise<TwoFactorEnabled> {
+  return fetchApi<TwoFactorEnabled>('/auth/2fa/backup-codes', { method: 'POST', body: JSON.stringify({ code }) })
+}
+
+export async function disableTwoFactor(password: string, code: string): Promise<{ message: string }> {
+  return fetchApi<{ message: string }>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ password, code }) })
+}
+
+export async function adminResetTwoFactor(employeeId: string): Promise<{ message: string }> {
+  return fetchApi<{ message: string }>('/auth/admin-reset-2fa', {
+    method: 'POST',
+    body: JSON.stringify({ employee_id: employeeId }),
+  })
+}
+
+export async function login(email: string, password: string): Promise<LoginResult> {
   const formData = new URLSearchParams()
   formData.append('username', email)
   formData.append('password', password)
@@ -634,8 +706,9 @@ export async function adminResetPassword(employeeId: string, newPassword: string
 }
 
 // Change password
-export async function changePassword(currentPassword: string, newPassword: string): Promise<{ message: string }> {
-  return fetchApi<{ message: string }>(
+/** Changing the password signs out other devices; the response carries a fresh token for this one. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<{ message: string; access_token?: string }> {
+  return fetchApi<{ message: string; access_token?: string }>(
     `/auth/change-password`,
     {
       method: 'POST',

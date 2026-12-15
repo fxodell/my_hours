@@ -20,6 +20,7 @@ export interface User {
   is_admin: boolean
   is_super_admin: boolean
   pto_eligible?: boolean
+  totp_enabled?: boolean
   is_active: boolean
   company_id: string
 }

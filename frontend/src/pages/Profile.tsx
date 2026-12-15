@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { format, parseISO } from 'date-fns'
 import * as api from '../services/api'
+import TwoFactorCard from '../components/TwoFactorCard'
 
 export default function Profile() {
   const { user, logout } = useAuth()
@@ -16,8 +17,10 @@ export default function Profile() {
 
   const changePasswordMutation = useMutation({
     mutationFn: () => api.changePassword(currentPassword, newPassword),
-    onSuccess: () => {
-      setSuccess('Password changed successfully!')
+    onSuccess: (res) => {
+      // Other devices are signed out; keep this one signed in with the fresh token.
+      if (res.access_token) localStorage.setItem('token', res.access_token)
+      setSuccess('Password changed successfully! Other devices have been signed out.')
       setShowPasswordForm(false)
       setCurrentPassword('')
       setNewPassword('')
@@ -34,8 +37,8 @@ export default function Profile() {
     e.preventDefault()
     setError('')
 
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters')
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters')
       return
     }
 
@@ -123,6 +126,8 @@ export default function Profile() {
         </div>
       )}
 
+      <TwoFactorCard />
+
       {/* Password Change */}
       <div className="card p-4">
         <div className="flex items-center justify-between">
@@ -170,7 +175,7 @@ export default function Profile() {
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="input"
                 required
-                minLength={6}
+                minLength={8}
               />
             </div>
 

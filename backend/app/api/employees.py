@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.models.employee import Employee
 from app.schemas.employee import EmployeeCreate, EmployeeUpdate, EmployeeResponse, EmployeeSummaryResponse
-from app.core.security import get_password_hash
+from app.core.security import check_password_length, get_password_hash
 from app.api.deps import DB, CurrentUser, CurrentAdmin, resolve_company_id
 
 router = APIRouter(prefix="/employees", tags=["employees"])
@@ -72,6 +72,7 @@ async def create_employee(
     db: DB,
     current_user: CurrentAdmin,
 ) -> Employee:
+    check_password_length(employee_data.password)
     data = employee_data.model_dump(exclude={"password", "company_id"})
     data["password_hash"] = get_password_hash(employee_data.password)
     # Super-admins can assign to any company; regular admins always use their own
@@ -123,7 +124,11 @@ async def update_employee(
 
     # Handle password separately
     if "password" in update_data:
-        update_data["password_hash"] = get_password_hash(update_data.pop("password"))
+        new_password = update_data.pop("password")
+        if new_password:
+            check_password_length(new_password)
+            update_data["password_hash"] = get_password_hash(new_password)
+            employee.token_version += 1  # sign the employee out everywhere
 
     for field, value in update_data.items():
         setattr(employee, field, value)

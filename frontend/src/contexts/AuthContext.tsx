@@ -6,7 +6,10 @@ interface AuthContextType {
   user: User | null
   isAuthenticated: boolean
   isLoading: boolean
-  login: (email: string, password: string) => Promise<void>
+  /** Resolves to the sign-in result; when it carries an access token the user is signed in. */
+  login: (email: string, password: string) => Promise<api.LoginResult>
+  /** Finish signing in with an access token from a 2FA step. */
+  completeLogin: (accessToken: string) => Promise<void>
   logout: () => void
 }
 
@@ -37,10 +40,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     loadUser()
   }, [loadUser])
 
-  const login = async (email: string, password: string) => {
-    const { access_token } = await api.login(email, password)
-    localStorage.setItem('token', access_token)
+  const completeLogin = async (accessToken: string) => {
+    localStorage.setItem('token', accessToken)
     await loadUser()
+  }
+
+  const login = async (email: string, password: string) => {
+    const result = await api.login(email, password)
+    if (result.access_token) await completeLogin(result.access_token)
+    return result
   }
 
   const logout = () => {
@@ -55,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!user,
         isLoading,
         login,
+        completeLogin,
         logout,
       }}
     >

@@ -24,6 +24,7 @@
 - [ ] Verify PWA icon files exist in public directory (pwa-192x192.png, pwa-512x512.png)
 
 ## Completed
+- [x] Sign-in hardening (ADR-013): two-factor sign-in (required for admins, optional for others, backup codes, admin reset), 12-hour sessions, lockout after 5 failed sign-ins, sign out everywhere on password change, 8-character passwords, API docs hidden on the live site
 - [x] Default week start is Sunday (Sun-Sat) for companies without a pay policy; still configurable per company on a new admin page (Administration > Work Week, `/pay-calendar`; moved out of Time Off - Team, cycle end dates follow the chosen start day); report weekly subtotals follow the company week (ADR-012 amended)
 - [x] Time-off balances (ADR-012): pay_policies / company_holidays / pto_adjustments + employees.pto_eligible, balance service and /api/pto endpoints, Sun-Sat week start per company with bridge periods, Time Off page, Dashboard card, Add PTO balance hint, Time Off - Team page (balances, adjustments, holidays, policy), 20 tests
 - [x] Billing week workflow: BillingWeek model with auto-creation per timesheet, status transitions (open → submitted → approved → billed, with reopen), entry locking for approved/billed weeks, manager billing week management endpoints, frontend billing week status cards and actions on TimesheetDetail page

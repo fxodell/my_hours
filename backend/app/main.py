@@ -8,9 +8,10 @@ app = FastAPI(
     title=settings.app_name,
     description="Employee timesheet management system",
     version="0.1.0",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    # API docs only in debug (development); hidden on the live site.
+    docs_url="/api/docs" if settings.debug else None,
+    redoc_url="/api/redoc" if settings.debug else None,
+    openapi_url="/api/openapi.json" if settings.debug else None,
 )
 
 # CORS middleware

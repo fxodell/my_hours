@@ -59,6 +59,7 @@ class EmployeeResponse(TimestampSchema):
     is_super_admin: bool
     is_active: bool
     pto_eligible: bool = True
+    totp_enabled: bool = False
     engage_employee_id: Optional[str] = None
     quickbooks_employee_id: Optional[str] = None
     full_name: str

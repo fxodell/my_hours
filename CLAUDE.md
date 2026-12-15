@@ -165,8 +165,10 @@ Frontend enforces via `ProtectedRoute`, `ManagerRoute`, `AdminRoute`, `SuperAdmi
 
 ## Authentication
 
-- JWT-based via `POST /api/auth/login` (OAuth2 password form)
-- Token in `Authorization: Bearer <token>` header
+- JWT-based via `POST /api/auth/login` (OAuth2 password form); tokens last at most 12 hours
+- Token in `Authorization: Bearer <token>` header; tokens carry `typ` (only `access` can call the API) and `tv` (`employees.token_version`, bumped on password change/reset and 2FA reset to sign out everywhere)
+- Two-factor sign-in (ADR-013): required for admins/super admins, optional for others. Login returns an access token or a short-lived `mfa_token` (`mfa_required` / `mfa_setup_required`); endpoints under `/api/auth/2fa/*` and `POST /api/auth/admin-reset-2fa`. Logic in `backend/app/services/two_factor.py`
+- 5 failed sign-ins lock the account for 15 minutes; passwords need at least 8 characters
 - Default admin: `admin@myhours.local` / `admin123`
 - Password change: `POST /api/auth/change-password`
 - Password reset: `POST /api/auth/request-reset` + `POST /api/auth/reset-password`

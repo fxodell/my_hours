@@ -24,9 +24,9 @@ Current implementation includes:
 - **Framework:** FastAPI (Python 3.12)
 - **Data layer:** SQLAlchemy 2.x + Alembic
 - **Database:** PostgreSQL in runtime environments
-- **AuthN/AuthZ:** JWT bearer token auth, role checks via dependency injection
+- **AuthN/AuthZ:** JWT bearer token auth (12-hour maximum), role checks via dependency injection; two-factor sign-in with an authenticator app, required for admins (ADR-013); 5 failed sign-ins lock an account for 15 minutes
 - **API base path:** `/api/*`
-- **Docs/OpenAPI:** `/api/docs`, `/api/redoc`, `/api/openapi.json`
+- **Docs/OpenAPI:** `/api/docs`, `/api/redoc`, `/api/openapi.json` (only when `DEBUG=true`)
 - **Health endpoint:** `/api/health`
 
 ### Frontend
@@ -157,7 +157,8 @@ Time-off balances (ADR-012):
 - Backend tests currently run against in-memory SQLite (`backend/tests/conftest.py`)
 - Test coverage includes: auth, health, time entry CRUD (past-day, out-of-period, post-submit blocking), PTO entry CRUD (date validation, post-submit blocking), employee detail reports, site requests, billing weeks (auto-creation, entry locking), multi-tenant isolation (cross-company access denied for employees/clients/timesheets/reports/password-reset, company CRUD permissions)
 - Time-off balances: pay calendar (Sun-Sat weeks, paydays, bridge periods), balance math (approved-only, set/adjust, new-hire wait, part-time, minimum hours, carryover expiry/forfeit, match against the NFM desktop widget numbers), `/api/pto/*` access rules (`test_pto_balances.py`)
-- Key test files: `test_pto_balances.py`, `test_billing_weeks.py`, `test_multi_tenant.py`, `test_timesheet_lifecycle.py`, `test_admin_crud.py`, `test_report_exports.py`, `test_site_requests.py`
+- Sign-in security: two-factor sign-in (setup, codes, backup codes, admin reset), lockout, sign-out-everywhere, old-token rejection, 12-hour cap (`test_sign_in_security.py`)
+- Key test files: `test_sign_in_security.py`, `test_pto_balances.py`, `test_billing_weeks.py`, `test_multi_tenant.py`, `test_timesheet_lifecycle.py`, `test_admin_crud.py`, `test_report_exports.py`, `test_site_requests.py`
 - Engine and fixtures are function-scoped: each test gets a fresh database
 
 ## Frontend Patterns and Conventions
@@ -166,7 +167,7 @@ Time-off balances (ADR-012):
 - **Locations** may store optional `site_code`, `latitude`, and `longitude`; `GET /api/locations` embeds active **job codes** per location. Creating/updating a location with `site_code` also ensures a matching active **JobCode** row so entry forms and exports stay consistent. Report exports resolve site code as `JobCode.code` first, then fall back to `Location.site_code` when the time entry has no linked job code (common for BNB). One-time repair: `python scripts/backfill_site_codes_from_locations.py` from `backend/` (supports `--dry-run` / `--company-slug`). Employees use **Location lookup** (`/location-lookup`) to browse by client and open **Google Maps** directions from coordinates. Admins edit GPS/site code on the Locations admin page. Bulk sync from `data/ApacheSiteListGPS.csv` (including optional `job_codes` column): `python scripts/import_apache_site_gps.py` from `backend/`
 - **Pay period selector** in entry forms shows "Current" badge based on date comparison (`start_date <= today <= end_date`) and grace-period countdown for closed periods
 - **Report preview + download** — each report section on the Reports page has both a **Preview** button (fetches `format=json` via TanStack Query on demand) and a **Download** button (CSV/Excel blob). Preview renders summary stats and a scrollable table inline; the Engage export remains download-only. Typed JSON response interfaces live in `frontend/src/types/reports.ts` (`PayrollReport`, `BillingReport`, `BiweeklyReport`, `DetailReport`, `HoursByJobCodeReport`, `HoursByEmployeeReport`). Preview queries use `enabled: false` until the user clicks Preview to avoid unnecessary API calls
-- **Profile page** auto-dismisses success messages after 5 seconds
+- **Profile page** auto-dismisses success messages after 5 seconds; it holds the Two-factor sign-in card (`components/TwoFactorCard.tsx`). Sign-in (`Login.tsx`) has a second step for the 2FA code or, for admins without 2FA, setup (`components/TwoFactorSetup.tsx`). Admins reset someone's 2FA from the reset-password dialog on the Employees page
 - **Validation approach:** Backend is the source of truth for all business rules; frontend provides UX-level validation (required fields, date ranges) but does not duplicate backend logic
 
 ## Known Gaps / Follow-ups
