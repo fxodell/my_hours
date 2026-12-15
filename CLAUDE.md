@@ -101,7 +101,8 @@ All fixtures are function-scoped: each test gets a fresh in-memory SQLite databa
 ### Core Entities
 - **Company** - Tenant entity with `name`, `slug` (unique), `is_active`; all business entities have `company_id` FK
 - **Employee** - Users with `pay_period_group` (A or B), roles (`is_manager`, `is_admin`, `is_super_admin`), `company_id`
-- **PayPeriod** - Weekly Mon-Sun periods, grouped by A/B (legacy field retained for staggered workflows)
+- **PayPeriod** - Weekly periods starting on the company's pay policy week start day (Sun if no policy), grouped by A/B
+- **PayPolicy** - Per-company pay calendar + PTO rules (ADR-012); **CompanyHoliday**; **PTOAdjustment** (set / adjust balance)
 - **Timesheet** - One per employee per pay period (draft -> submitted -> approved/rejected)
 - **TimeEntry** - Hours worked: client, location, job code, service type, work mode
 - **PTOEntry** - PTO hours (personal, sick, holiday, other)
@@ -119,7 +120,7 @@ Client -> Location -> JobCode (hierarchical). TimeEntry references client, locat
 Backend enforces editability: time entry and PTO entry create/update/delete endpoints reject mutations when timesheet status is not `draft` or `rejected`. Both time entry and PTO entry dates are validated against pay period bounds.
 
 ### Pay Period Groups
-All pay periods are 7-day Mon-Sun weeks. Employees are assigned to Group A or Group B (historical designation from the prior biweekly cadence). Pay period endpoints and timesheet creation enforce group matching — employees can only see and create timesheets in their assigned group's periods.
+All pay periods are 7-day weeks on the company's week start day (`pay_policies.week_start_day`, Sunday when no policy; short bridge periods only at a week-start switch). Two-week pay cycles and paydays for PTO accrual come from the policy's cycle end date per group. Employees are assigned to Group A or Group B (historical designation from the prior biweekly cadence). Pay period endpoints and timesheet creation enforce group matching — employees can only see and create timesheets in their assigned group's periods.
 
 ## Required Reading
 
@@ -164,8 +165,10 @@ Frontend enforces via `ProtectedRoute`, `ManagerRoute`, `AdminRoute`, `SuperAdmi
 
 ## Authentication
 
-- JWT-based via `POST /api/auth/login` (OAuth2 password form)
-- Token in `Authorization: Bearer <token>` header
+- JWT-based via `POST /api/auth/login` (OAuth2 password form); tokens last at most 12 hours
+- Token in `Authorization: Bearer <token>` header; tokens carry `typ` (only `access` can call the API) and `tv` (`employees.token_version`, bumped on password change/reset and 2FA reset to sign out everywhere)
+- Two-factor sign-in (ADR-013): required for admins/super admins, optional for others. Login returns an access token or a short-lived `mfa_token` (`mfa_required` / `mfa_setup_required`); endpoints under `/api/auth/2fa/*` and `POST /api/auth/admin-reset-2fa`. Logic in `backend/app/services/two_factor.py`
+- 5 failed sign-ins lock the account for 15 minutes; passwords need at least 8 characters
 - Default admin: `admin@myhours.local` / `admin123`
 - Password change: `POST /api/auth/change-password`
 - Password reset: `POST /api/auth/request-reset` + `POST /api/auth/reset-password`

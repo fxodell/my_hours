@@ -10,7 +10,8 @@ Employee timesheet management system with a FastAPI backend and React PWA fronte
 - Role-based access (`employee`, `manager`, `admin`)
 - Payroll, billing, and Engage export reports
 - Password change and reset-token flows
-- Weekly Mon-Sun pay periods (Group A / Group B)
+- Weekly pay periods (Group A / Group B); week start day per company (Sun-Sat by default)
+- Time-off balances: personal/sick earned per pay cycle, company holidays, carryover, admin adjustments
 
 ## Tech Stack
 

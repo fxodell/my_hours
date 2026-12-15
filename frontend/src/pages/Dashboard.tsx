@@ -36,6 +36,11 @@ export default function Dashboard() {
     enabled: !!user?.id,
   })
 
+  const { data: pto } = useQuery({
+    queryKey: ['ptoBalance', 'me'],
+    queryFn: () => api.getPTOBalance(),
+  })
+
   const totalHours = entries?.reduce((sum, entry) => sum + Number(entry.hours), 0) || 0
 
   // Find timesheets from current periods that are still editable
@@ -117,6 +122,39 @@ export default function Dashboard() {
           </>
         )}
       </div>
+
+      {/* Time off */}
+      {pto && (
+        <Link to="/time-off" className="card p-4 block hover:bg-gray-50 transition-colors">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="font-semibold text-gray-900">Time Off</h3>
+            <span className="text-sm text-primary-600">Details</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div>
+              <p className={`text-xl font-bold ${pto.personal.available < 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                {pto.personal.available.toFixed(1)}
+              </p>
+              <p className="text-xs text-gray-500">personal hrs</p>
+            </div>
+            <div>
+              <p className={`text-xl font-bold ${pto.sick.available < 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                {pto.sick.available.toFixed(1)}
+              </p>
+              <p className="text-xs text-gray-500">sick hrs</p>
+            </div>
+            <div>
+              <p className="text-xl font-bold text-gray-900">{pto.holiday.left_days}</p>
+              <p className="text-xs text-gray-500">holidays left</p>
+            </div>
+          </div>
+          {(pto.personal.pending > 0 || pto.sick.pending > 0) && (
+            <p className="text-xs text-yellow-700 mt-2 text-center">
+              {(pto.personal.pending + pto.sick.pending).toFixed(1)} hrs pending approval
+            </p>
+          )}
+        </Link>
+      )}
 
       {/* Past Editable Timesheets */}
       {pastEditableTimesheets.length > 0 && (

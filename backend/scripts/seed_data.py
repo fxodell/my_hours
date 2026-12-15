@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
 from app.core.security import get_password_hash
+from app.services.pay_calendar import DEFAULT_WEEK_START_DAY, week_start
 from app.models import (
     Base,
     Company,
@@ -147,11 +148,8 @@ def seed_admin_user(session, company):
 
 
 def seed_pay_periods(session, company):
-    """Generate initial weekly Mon-Sun pay periods."""
-    today = date.today()
-    # Find most recent Monday (weekday(): 0=Mon, 6=Sun)
-    days_since_monday = today.weekday()
-    start_date = today - timedelta(days=days_since_monday)
+    """Generate initial weekly Sun-Sat pay periods (the default week start)."""
+    start_date = week_start(date.today(), DEFAULT_WEEK_START_DAY)
 
     for i in range(8):  # 8 weekly periods
         period_start = start_date + timedelta(days=7 * i)

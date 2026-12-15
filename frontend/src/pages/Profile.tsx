@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { format, parseISO } from 'date-fns'
 import * as api from '../services/api'
+import TwoFactorCard from '../components/TwoFactorCard'
 
 export default function Profile() {
   const { user, logout } = useAuth()
@@ -16,8 +17,10 @@ export default function Profile() {
 
   const changePasswordMutation = useMutation({
     mutationFn: () => api.changePassword(currentPassword, newPassword),
-    onSuccess: () => {
-      setSuccess('Password changed successfully!')
+    onSuccess: (res) => {
+      // Other devices are signed out; keep this one signed in with the fresh token.
+      if (res.access_token) localStorage.setItem('token', res.access_token)
+      setSuccess('Password changed successfully! Other devices have been signed out.')
       setShowPasswordForm(false)
       setCurrentPassword('')
       setNewPassword('')
@@ -34,8 +37,8 @@ export default function Profile() {
     e.preventDefault()
     setError('')
 
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters')
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters')
       return
     }
 
@@ -96,6 +99,15 @@ export default function Profile() {
         </div>
       </div>
 
+      {(user.is_manager || user.is_admin) && (
+        <div className="card p-4 space-y-2">
+          <h3 className="font-semibold text-gray-900">Time Off</h3>
+          <Link to="/time-off/team" className="btn-secondary text-center text-sm w-full">
+            Team balances, holidays and time-off rules
+          </Link>
+        </div>
+      )}
+
       {/* Admin Links */}
       {user.is_admin && (
         <div className="card p-4 space-y-2">
@@ -106,12 +118,15 @@ export default function Profile() {
             <Link to="/service-types" className="btn-secondary text-center text-sm">Service Types</Link>
             <Link to="/locations" className="btn-secondary text-center text-sm">Locations</Link>
             <Link to="/pay-periods" className="btn-secondary text-center text-sm">Pay Periods</Link>
+            <Link to="/pay-calendar" className="btn-secondary text-center text-sm">Work Week</Link>
             {user.is_super_admin && (
               <Link to="/companies" className="btn-secondary text-center text-sm">Companies</Link>
             )}
           </div>
         </div>
       )}
+
+      <TwoFactorCard />
 
       {/* Password Change */}
       <div className="card p-4">
@@ -160,7 +175,7 @@ export default function Profile() {
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="input"
                 required
-                minLength={6}
+                minLength={8}
               />
             </div>
 

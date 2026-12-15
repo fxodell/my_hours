@@ -2,15 +2,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
-from app.api import auth, companies, clients, locations, service_types, employees, timesheets, pay_periods, reports, site_requests
+from app.api import auth, companies, clients, locations, service_types, employees, timesheets, pay_periods, reports, site_requests, pto
 
 app = FastAPI(
     title=settings.app_name,
     description="Employee timesheet management system",
     version="0.1.0",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    # API docs only in debug (development); hidden on the live site.
+    docs_url="/api/docs" if settings.debug else None,
+    redoc_url="/api/redoc" if settings.debug else None,
+    openapi_url="/api/openapi.json" if settings.debug else None,
 )
 
 # CORS middleware
@@ -34,6 +35,7 @@ app.include_router(timesheets.router, prefix="/api")
 app.include_router(pay_periods.router, prefix="/api")
 app.include_router(reports.router, prefix="/api")
 app.include_router(site_requests.router, prefix="/api")
+app.include_router(pto.router, prefix="/api")
 
 
 @app.get("/api/health")

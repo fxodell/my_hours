@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
 
 _INSECURE_DEFAULT_KEY = "dev-only-insecure-key-set-SECRET_KEY-in-env"
+MAX_SESSION_MINUTES = 60 * 12
 
 
 class Settings(BaseSettings):
@@ -23,7 +24,11 @@ class Settings(BaseSettings):
     # Auth — set SECRET_KEY in .env (generate with: openssl rand -hex 32)
     secret_key: str = _INSECURE_DEFAULT_KEY
     algorithm: str = "HS256"
-    access_token_expire_minutes: int = 60 * 24 * 7  # 1 week
+    # Sign-in length. Capped at MAX_SESSION_MINUTES (12 hours) even if .env asks for more.
+    access_token_expire_minutes: int = 60 * 12
+    # Failed sign-ins before an account is locked, and for how long.
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
 
     # CORS
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:5173", "https://myhours.nfmconsulting.com"]
@@ -71,6 +76,12 @@ def get_settings() -> Settings:
         )
     if s.secret_key == _INSECURE_DEFAULT_KEY:
         warnings.warn("Using insecure default SECRET_KEY — set SECRET_KEY in .env for production")
+    if s.access_token_expire_minutes > MAX_SESSION_MINUTES:
+        warnings.warn(
+            f"ACCESS_TOKEN_EXPIRE_MINUTES={s.access_token_expire_minutes} is above the {MAX_SESSION_MINUTES}-minute "
+            "maximum; using the maximum"
+        )
+        s.access_token_expire_minutes = MAX_SESSION_MINUTES
     return s
 
 

@@ -273,7 +273,7 @@ async def test_generate_pay_periods(client: AsyncClient, _ctx: dict):
     """Admin can generate weekly pay periods."""
     resp = await client.post(
         "/api/pay-periods/generate",
-        params={"start_date": "2026-05-04", "weeks": 2, "period_group": "A"},
+        params={"start_date": "2026-05-03", "weeks": 2, "period_group": "A"},
         headers=_ctx["admin_headers"],
     )
     assert resp.status_code == 200
@@ -281,21 +281,22 @@ async def test_generate_pay_periods(client: AsyncClient, _ctx: dict):
 
 
 @pytest.mark.asyncio
-async def test_generate_requires_monday(client: AsyncClient, _ctx: dict):
-    """Start date must be a Monday."""
+async def test_generate_requires_sunday(client: AsyncClient, _ctx: dict):
+    """Without a pay policy, the start date must be a Sunday (Sun-Sat weeks)."""
     resp = await client.post(
         "/api/pay-periods/generate",
-        params={"start_date": "2026-05-03", "weeks": 1, "period_group": "A"},
+        params={"start_date": "2026-05-04", "weeks": 1, "period_group": "A"},
         headers=_ctx["admin_headers"],
     )
     assert resp.status_code == 400
+    assert "Sunday" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
 async def test_generate_invalid_group(client: AsyncClient, _ctx: dict):
     resp = await client.post(
         "/api/pay-periods/generate",
-        params={"start_date": "2026-05-04", "weeks": 1, "period_group": "X"},
+        params={"start_date": "2026-05-03", "weeks": 1, "period_group": "X"},
         headers=_ctx["admin_headers"],
     )
     assert resp.status_code == 400
@@ -307,7 +308,7 @@ async def test_close_pay_period(client: AsyncClient, _ctx: dict):
     # Generate a period first
     resp = await client.post(
         "/api/pay-periods/generate",
-        params={"start_date": "2026-06-29", "weeks": 1, "period_group": "B"},
+        params={"start_date": "2026-06-28", "weeks": 1, "period_group": "B"},
         headers=_ctx["admin_headers"],
     )
     pp_id = resp.json()[0]["id"]

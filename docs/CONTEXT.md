@@ -7,13 +7,14 @@ MyHours is a mobile-first employee timesheet system that replaces spreadsheet-ba
 Current implementation includes:
 - **Multi-tenant company isolation:** Each company's data (employees, clients, timesheets, pay periods, etc.) is fully isolated via `company_id` foreign keys on all business entities
 - Employee time and PTO entry by pay period
+- Time-off balances (personal, sick, holidays) earned per pay cycle, counted from approved timesheets
 - Timesheet list ordered by pay period (newest first), then by employee name (last name, first name) for stable, scannable manager view
 - Timesheet workflow: `draft -> submitted -> approved/rejected`, with manager/admin reopen
-- Billing workflow inside each weekly timesheet: one Monday-Sunday billing week auto-created per timesheet (`open -> submitted -> approved -> billed`, with manager reopen at any stage). Entries in approved/billed weeks are locked from employee add/edit/delete (returns 403).
+- Billing workflow inside each weekly timesheet: one billing week (matching the timesheet's week, Sun-Sat by default) auto-created per timesheet (`open -> submitted -> approved -> billed`, with manager reopen at any stage). Entries in approved/billed weeks are locked from employee add/edit/delete (returns 403).
 - Role-based access controls for employee, manager, admin, and super-admin use cases
 - Manager reporting exports (payroll, employee detail with draft support, billing report by client, location, site code, employee, service type; hours by employee; hours by job code)
 - Employee self-service export (`/api/reports/my-time-detail`) for downloading own time entries (all statuses)
-- Weekly Monday-Sunday pay period groups (A/B)
+- Weekly pay period groups (A/B); weeks run Sunday-Saturday by default, start day configurable per company
 - Password change + password reset request/reset flows
 - Company CRUD for super-admins (`/api/companies`)
 
@@ -23,9 +24,9 @@ Current implementation includes:
 - **Framework:** FastAPI (Python 3.12)
 - **Data layer:** SQLAlchemy 2.x + Alembic
 - **Database:** PostgreSQL in runtime environments
-- **AuthN/AuthZ:** JWT bearer token auth, role checks via dependency injection
+- **AuthN/AuthZ:** JWT bearer token auth (12-hour maximum), role checks via dependency injection; two-factor sign-in with an authenticator app, required for admins (ADR-013); 5 failed sign-ins lock an account for 15 minutes
 - **API base path:** `/api/*`
-- **Docs/OpenAPI:** `/api/docs`, `/api/redoc`, `/api/openapi.json`
+- **Docs/OpenAPI:** `/api/docs`, `/api/redoc`, `/api/openapi.json` (only when `DEBUG=true`)
 - **Health endpoint:** `/api/health`
 
 ### Frontend
@@ -87,7 +88,7 @@ Time and PTO entry editability:
 - `submitted` and `approved` timesheets are read-only in the employee UI; edit/add/delete controls are hidden and a status-specific banner is shown
 - Both time entry and PTO entry dates can be entered for any day within the active pay period bounds (past dates included), while dates outside the pay period are rejected by backend validation
 - Entries in a billing week marked `approved` or `billed` are locked from employee add/edit/delete operations for both time and PTO (returns 403 via `_is_date_locked_for_billing_week()` helper)
-- A billing week is auto-created when a timesheet is first retrieved or created (`_ensure_billing_weeks()`), matching the weekly Monday-Sunday pay period
+- A billing week is auto-created when a timesheet is first retrieved or created (`_ensure_billing_weeks()`), matching the weekly pay period
 - Adding a time or PTO entry to a `rejected` timesheet auto-resets it to `draft`
 - Frontend entry forms (`TimeEntry.tsx`, `PTOEntry.tsx`) accept a `?timesheet=<id>` query parameter to target a specific timesheet; `TimesheetDetail.tsx` passes this when linking to "Add Time" / "Add PTO"
 - Shared editability helpers in `frontend/src/timesheetStatus.ts`: `isTimesheetEditable()`, `isTimesheetReadOnly()`, `getEntryDateMax()`
@@ -126,7 +127,18 @@ Soft delete pattern:
 
 Pay period model:
 - Employees are assigned to Group A or Group B
-- Pay periods are 7-day Monday-Sunday weeks generated per group
+- Pay periods are 7-day weeks generated per group, starting on the company's `pay_policies.week_start_day` (admins set it on the Work Week & Pay Calendar page, `/pay-calendar`, under Profile > Administration > Work Week, along with the pay-cycle end dates and payday; time-off rules stay on Time Off - Team > Rules); companies without a pay policy get Sunday-Saturday weeks (`DEFAULT_WEEK_START_DAY` in `app/services/pay_calendar.py`)
+- Detail reports (employee-detail, my-time-detail) subtotal by the company's week, keyed and labelled by the week's first day (`Weekly Total (week of YYYY-MM-DD)`); the JSON includes `week_start_day`
+- When a company's week start changes, generation (`POST /api/pay-periods/generate`, `scripts/generate_pay_periods.py`) fills only the days not already covered, so the switch produces one short bridge period instead of overlaps
+- Manually created pay periods must start on the week start day and may not overlap an existing period of the same group (409)
+
+Time-off balances (ADR-012):
+- `pay_policies` (one per company): pay calendar (week start, a two-week cycle end date per group, payday offset) + PTO rules (days per year by completed service years, sick days per year, new-hire wait, optional minimum approved hours per cycle checked from `tracking_start_date`, carryover tiers by completed years at Dec 31, carryover use-by days)
+- `company_holidays`: the company's paid holidays (`POST /api/pto/holidays/standard?year=` adds NFM's 7)
+- `pto_adjustments`: admin-entered `set` (balance is X at end of a date, e.g. official payroll numbers) or `adjust` (+/- hours, corrections/payouts), always with a reason and author
+- `employees.pto_eligible`: full-time employees earn personal/sick time; part-time/temporary don't
+- Balances are computed per request by `app/services/pto_balance.py`: personal/sick time is credited on each payday (1/26 of the year's days x hours per day; the rate steps up at the hire anniversary), only after the new-hire wait; time off counts against the balance only when its timesheet is **approved** (draft/submitted = pending); sick doesn't carry over; personal carries over per tier and expires after the use-by window; holidays are a separate bucket from the company list
+- UI: `/time-off` (own balance; managers can view `?employee=<id>`), Dashboard "Time Off" card, balance hint on Add PTO, `/time-off/team` (managers: balances; admins also: adjustments, holidays, policy)
 - Pay period endpoints (`/current`, `/recent`) and timesheet creation endpoints filter by the employee's `pay_period_group` to prevent cross-group timesheet creation
 
 ## Development Setup (Current)
@@ -144,7 +156,9 @@ Pay period model:
 
 - Backend tests currently run against in-memory SQLite (`backend/tests/conftest.py`)
 - Test coverage includes: auth, health, time entry CRUD (past-day, out-of-period, post-submit blocking), PTO entry CRUD (date validation, post-submit blocking), employee detail reports, site requests, billing weeks (auto-creation, entry locking), multi-tenant isolation (cross-company access denied for employees/clients/timesheets/reports/password-reset, company CRUD permissions)
-- Key test files: `test_billing_weeks.py`, `test_multi_tenant.py`, `test_timesheet_lifecycle.py`, `test_admin_crud.py`, `test_report_exports.py`, `test_site_requests.py`
+- Time-off balances: pay calendar (Sun-Sat weeks, paydays, bridge periods), balance math (approved-only, set/adjust, new-hire wait, part-time, minimum hours, carryover expiry/forfeit, match against the NFM desktop widget numbers), `/api/pto/*` access rules (`test_pto_balances.py`)
+- Sign-in security: two-factor sign-in (setup, codes, backup codes, admin reset), lockout, sign-out-everywhere, old-token rejection, 12-hour cap (`test_sign_in_security.py`)
+- Key test files: `test_sign_in_security.py`, `test_pto_balances.py`, `test_billing_weeks.py`, `test_multi_tenant.py`, `test_timesheet_lifecycle.py`, `test_admin_crud.py`, `test_report_exports.py`, `test_site_requests.py`
 - Engine and fixtures are function-scoped: each test gets a fresh database
 
 ## Frontend Patterns and Conventions
@@ -153,10 +167,14 @@ Pay period model:
 - **Locations** may store optional `site_code`, `latitude`, and `longitude`; `GET /api/locations` embeds active **job codes** per location. Creating/updating a location with `site_code` also ensures a matching active **JobCode** row so entry forms and exports stay consistent. Report exports resolve site code as `JobCode.code` first, then fall back to `Location.site_code` when the time entry has no linked job code (common for BNB). One-time repair: `python scripts/backfill_site_codes_from_locations.py` from `backend/` (supports `--dry-run` / `--company-slug`). Employees use **Location lookup** (`/location-lookup`) to browse by client and open **Google Maps** directions from coordinates. Admins edit GPS/site code on the Locations admin page. Bulk sync from `data/ApacheSiteListGPS.csv` (including optional `job_codes` column): `python scripts/import_apache_site_gps.py` from `backend/`
 - **Pay period selector** in entry forms shows "Current" badge based on date comparison (`start_date <= today <= end_date`) and grace-period countdown for closed periods
 - **Report preview + download** — each report section on the Reports page has both a **Preview** button (fetches `format=json` via TanStack Query on demand) and a **Download** button (CSV/Excel blob). Preview renders summary stats and a scrollable table inline; the Engage export remains download-only. Typed JSON response interfaces live in `frontend/src/types/reports.ts` (`PayrollReport`, `BillingReport`, `BiweeklyReport`, `DetailReport`, `HoursByJobCodeReport`, `HoursByEmployeeReport`). Preview queries use `enabled: false` until the user clicks Preview to avoid unnecessary API calls
-- **Profile page** auto-dismisses success messages after 5 seconds
+- **Profile page** auto-dismisses success messages after 5 seconds; it holds the Two-factor sign-in card (`components/TwoFactorCard.tsx`). Sign-in (`Login.tsx`) has a second step for the 2FA code or, for admins without 2FA, setup (`components/TwoFactorSetup.tsx`). Admins reset someone's 2FA from the reset-password dialog on the Employees page
 - **Validation approach:** Backend is the source of truth for all business rules; frontend provides UX-level validation (required fields, date ranges) but does not duplicate backend logic
 
 ## Known Gaps / Follow-ups
+
+- Time-off policy interpretations still to confirm with payroll: see `docs/PTO_POLICY_NOTES.md`
+- `npm run lint` fails: `eslint` is not in `frontend/package.json` devDependencies
+- `alembic check` reports drift on `billing_weeks.created_at/updated_at` (DB has TIMESTAMP without time zone; model says timezone=True)
 
 - Email notifications are currently logged in development mode rather than sent through an SMTP/provider integration
 - Password reset tokens are gated behind `settings.debug` for logging but no production email delivery yet

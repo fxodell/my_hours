@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.core.database import get_db
-from app.core.security import decode_access_token
+from app.core.security import TOKEN_ACCESS, decode_access_token
 from app.models.employee import Employee
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -26,6 +26,9 @@ async def get_current_user(
     if payload is None:
         raise credentials_exception
 
+    if payload.get("typ") != TOKEN_ACCESS:
+        raise credentials_exception
+
     user_id = payload.get("sub")
     if user_id is None:
         raise credentials_exception
@@ -39,6 +42,10 @@ async def get_current_user(
     user = result.scalar_one_or_none()
 
     if user is None:
+        raise credentials_exception
+
+    # Signed out everywhere after a password change/reset or a 2FA reset.
+    if payload.get("tv") != user.token_version:
         raise credentials_exception
 
     if not user.is_active:

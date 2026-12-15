@@ -11,6 +11,7 @@ from app.models.billing_week import BillingWeek
 from app.models.time_entry import TimeEntry
 from app.models.pto_entry import PTOEntry
 from app.models.site_request import SiteRequest
+from app.models.pay_policy import PayPolicy, CompanyHoliday, PTOAdjustment
 
 __all__ = [
     "Base",
@@ -26,4 +27,7 @@ __all__ = [
     "TimeEntry",
     "PTOEntry",
     "SiteRequest",
+    "PayPolicy",
+    "CompanyHoliday",
+    "PTOAdjustment",
 ]

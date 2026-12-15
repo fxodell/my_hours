@@ -1,4 +1,7 @@
 import type { User, Company, Client, ServiceType, PayPeriod, Timesheet, BillingWeek, TimeEntry, PTOEntry, TimeEntryCreate, Location, JobCode, SiteRequest, SiteRequestCreate } from '../types'
+import type {
+  PTOBalance, PTOBalanceRow, PayPolicy, PayPolicyUpdate, CompanyHoliday, PTOAdjustment, PTOAdjustmentCreate,
+} from '../types/pto'
 
 const API_BASE = '/api'
 
@@ -87,7 +90,79 @@ async function fetchApiBlob(
 }
 
 // Auth
-export async function login(email: string, password: string): Promise<{ access_token: string }> {
+/**
+ * Sign-in result: either access_token, or an mfa_token plus mfa_required (enter a code)
+ * or mfa_setup_required (admins must set up two-factor sign-in first).
+ */
+export interface LoginResult {
+  access_token: string | null
+  mfa_required: boolean
+  mfa_setup_required: boolean
+  mfa_token: string | null
+}
+
+export interface TwoFactorSetup {
+  secret: string
+  otpauth_uri: string
+  qr_svg: string
+}
+
+export interface TwoFactorEnabled {
+  backup_codes: string[]
+  access_token: string | null
+}
+
+export interface TwoFactorStatus {
+  enabled: boolean
+  required: boolean
+  backup_codes_left: number
+}
+
+/** POST without the auto-redirect on 401, for sign-in steps that use the short-lived mfa_token. */
+async function postSignInStep<T>(endpoint: string, body: unknown, bearer?: string): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (bearer) headers['Authorization'] = `Bearer ${bearer}`
+  const response = await fetch(`${API_BASE}${endpoint}`, { method: 'POST', headers, body: JSON.stringify(body ?? {}) })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Something went wrong' }))
+    throw new ApiError(response.status, typeof error.detail === 'string' ? error.detail : 'Something went wrong')
+  }
+  return response.json()
+}
+
+export async function verifyTwoFactor(mfaToken: string, code: string): Promise<LoginResult> {
+  return postSignInStep<LoginResult>('/auth/2fa/verify', { mfa_token: mfaToken, code })
+}
+
+/** Start 2FA setup. Pass the setup token during sign-in; omit it from Profile (uses the saved sign-in). */
+export async function startTwoFactorSetup(setupToken?: string): Promise<TwoFactorSetup> {
+  return postSignInStep<TwoFactorSetup>('/auth/2fa/setup', {}, setupToken ?? localStorage.getItem('token') ?? undefined)
+}
+
+export async function enableTwoFactor(code: string, setupToken?: string): Promise<TwoFactorEnabled> {
+  return postSignInStep<TwoFactorEnabled>('/auth/2fa/enable', { code }, setupToken ?? localStorage.getItem('token') ?? undefined)
+}
+
+export async function getTwoFactorStatus(): Promise<TwoFactorStatus> {
+  return fetchApi<TwoFactorStatus>('/auth/2fa/status')
+}
+
+export async function regenerateBackupCodes(code: string): Promise<TwoFactorEnabled> {
+  return fetchApi<TwoFactorEnabled>('/auth/2fa/backup-codes', { method: 'POST', body: JSON.stringify({ code }) })
+}
+
+export async function disableTwoFactor(password: string, code: string): Promise<{ message: string }> {
+  return fetchApi<{ message: string }>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ password, code }) })
+}
+
+export async function adminResetTwoFactor(employeeId: string): Promise<{ message: string }> {
+  return fetchApi<{ message: string }>('/auth/admin-reset-2fa', {
+    method: 'POST',
+    body: JSON.stringify({ employee_id: employeeId }),
+  })
+}
+
+export async function login(email: string, password: string): Promise<LoginResult> {
   const formData = new URLSearchParams()
   formData.append('username', email)
   formData.append('password', password)
@@ -407,6 +482,7 @@ export async function createEmployee(data: {
   hourly_rate?: number
   is_manager?: boolean
   is_admin?: boolean
+  pto_eligible?: boolean
 }): Promise<User> {
   return fetchApi<User>('/employees', {
     method: 'POST',
@@ -420,11 +496,13 @@ export async function updateEmployee(
     email: string
     first_name: string
     last_name: string
+    hire_date: string
     pay_period_group: string
     hourly_rate: number
     is_manager: boolean
     is_admin: boolean
     is_active: boolean
+    pto_eligible: boolean
   }>
 ): Promise<User> {
   return fetchApi<User>(`/employees/${id}`, {
@@ -628,8 +706,9 @@ export async function adminResetPassword(employeeId: string, newPassword: string
 }
 
 // Change password
-export async function changePassword(currentPassword: string, newPassword: string): Promise<{ message: string }> {
-  return fetchApi<{ message: string }>(
+/** Changing the password signs out other devices; the response carries a fresh token for this one. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<{ message: string; access_token?: string }> {
+  return fetchApi<{ message: string; access_token?: string }>(
     `/auth/change-password`,
     {
       method: 'POST',
@@ -769,4 +848,65 @@ export async function resetPassword(token: string, newPassword: string): Promise
     throw new ApiError(response.status, error.detail)
   }
   return response.json()
+}
+
+// ---------------------------------------------------------------------------- time-off balances
+
+function query(params: Record<string, string | number | undefined | null>): string {
+  const q = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') q.set(k, String(v))
+  })
+  const s = q.toString()
+  return s ? `?${s}` : ''
+}
+
+export async function getPTOBalance(params: { employee_id?: string; as_of?: string } = {}): Promise<PTOBalance> {
+  return fetchApi<PTOBalance>(`/pto/balance${query(params)}`)
+}
+
+export async function getPTOBalances(params: { as_of?: string; company_id?: string } = {}): Promise<PTOBalanceRow[]> {
+  return fetchApi<PTOBalanceRow[]>(`/pto/balances${query(params)}`)
+}
+
+export async function getPayPolicy(companyId?: string): Promise<PayPolicy> {
+  return fetchApi<PayPolicy>(`/pto/policy${query({ company_id: companyId })}`)
+}
+
+export async function updatePayPolicy(data: PayPolicyUpdate, companyId?: string): Promise<PayPolicy> {
+  return fetchApi<PayPolicy>(`/pto/policy${query({ company_id: companyId })}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function getHolidays(year?: number, companyId?: string): Promise<CompanyHoliday[]> {
+  return fetchApi<CompanyHoliday[]>(`/pto/holidays${query({ year, company_id: companyId })}`)
+}
+
+export async function addHoliday(data: { holiday_date: string; name: string }, companyId?: string): Promise<CompanyHoliday> {
+  return fetchApi<CompanyHoliday>(`/pto/holidays${query({ company_id: companyId })}`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function addStandardHolidays(year: number, companyId?: string): Promise<CompanyHoliday[]> {
+  return fetchApi<CompanyHoliday[]>(`/pto/holidays/standard${query({ year, company_id: companyId })}`, { method: 'POST' })
+}
+
+export async function deleteHoliday(id: string): Promise<void> {
+  return fetchApi<void>(`/pto/holidays/${id}`, { method: 'DELETE' })
+}
+
+export async function getPTOAdjustments(employeeId?: string): Promise<PTOAdjustment[]> {
+  return fetchApi<PTOAdjustment[]>(`/pto/adjustments${query({ employee_id: employeeId })}`)
+}
+
+export async function addPTOAdjustment(data: PTOAdjustmentCreate): Promise<PTOAdjustment> {
+  return fetchApi<PTOAdjustment>('/pto/adjustments', { method: 'POST', body: JSON.stringify(data) })
+}
+
+export async function deletePTOAdjustment(id: string): Promise<void> {
+  return fetchApi<void>(`/pto/adjustments/${id}`, { method: 'DELETE' })
 }

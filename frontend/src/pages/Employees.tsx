@@ -18,6 +18,7 @@ interface EmployeeFormData {
   is_manager: boolean
   is_admin: boolean
   is_active?: boolean
+  pto_eligible: boolean
 }
 
 export default function Employees() {
@@ -36,6 +37,7 @@ export default function Employees() {
     hourly_rate: undefined,
     is_manager: false,
     is_admin: false,
+    pto_eligible: true,
   })
   const [error, setError] = useState('')
   const [resetPasswordTarget, setResetPasswordTarget] = useState<User | null>(null)
@@ -86,9 +88,22 @@ export default function Employees() {
     },
   })
 
+  const resetTwoFactorMutation = useMutation({
+    mutationFn: (id: string) => api.adminResetTwoFactor(id),
+    onSuccess: (data) => {
+      setResetSuccess(data.message)
+      setResetError('')
+      setResetPasswordTarget((t) => (t ? { ...t, totp_enabled: false } : t))
+      queryClient.invalidateQueries({ queryKey: ['employees'] })
+    },
+    onError: (err) => {
+      setResetError(err instanceof Error ? err.message : 'Failed to reset two-factor sign-in')
+    },
+  })
+
   const handleResetPassword = () => {
-    if (newPassword.length < 6) {
-      setResetError('Password must be at least 6 characters')
+    if (newPassword.length < 8) {
+      setResetError('Password must be at least 8 characters')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -122,6 +137,7 @@ export default function Employees() {
       hourly_rate: undefined,
       is_manager: false,
       is_admin: false,
+      pto_eligible: true,
     })
     setError('')
   }
@@ -138,6 +154,7 @@ export default function Employees() {
       hourly_rate: undefined,
       is_manager: employee.is_manager,
       is_admin: employee.is_admin,
+      pto_eligible: employee.pto_eligible ?? true,
     })
     setShowForm(true)
   }
@@ -150,9 +167,11 @@ export default function Employees() {
         email: formData.email,
         first_name: formData.first_name,
         last_name: formData.last_name,
+        hire_date: formData.hire_date,
         pay_period_group: formData.pay_period_group,
         is_manager: formData.is_manager,
         is_admin: formData.is_admin,
+        pto_eligible: formData.pto_eligible,
       }
       updateMutation.mutate({ id: editingEmployee.id, data: updateData })
     } else {
@@ -255,7 +274,7 @@ export default function Employees() {
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   className="input"
                   required={!editingEmployee}
-                  minLength={6}
+                  minLength={8}
                 />
               </div>
             )}
@@ -303,6 +322,15 @@ export default function Employees() {
                   className="w-4 h-4 rounded border-gray-300 text-primary-600"
                 />
                 <span className="text-gray-700">Admin</span>
+              </label>
+              <label className="flex items-center gap-2" title="Full-time employees earn personal and sick time; part-time and temporary don't">
+                <input
+                  type="checkbox"
+                  checked={formData.pto_eligible}
+                  onChange={(e) => setFormData({ ...formData, pto_eligible: e.target.checked })}
+                  className="w-4 h-4 rounded border-gray-300 text-primary-600"
+                />
+                <span className="text-gray-700">Earns time off</span>
               </label>
             </div>
 
@@ -376,7 +404,7 @@ export default function Employees() {
                 <button
                   onClick={() => setResetPasswordTarget(employee)}
                   className="p-3 text-gray-500 hover:text-amber-600 hover:bg-gray-100 rounded-lg touch-manipulation"
-                  title="Reset password"
+                  title="Reset password or two-factor sign-in"
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
@@ -429,6 +457,23 @@ export default function Employees() {
               </div>
             )}
 
+            {resetPasswordTarget.totp_enabled && (
+              <div className="border border-gray-200 rounded-lg p-3 mb-4 text-sm space-y-2">
+                <p className="text-gray-700">
+                  Two-factor sign-in is on. If they lost their phone and backup codes, reset it: they are signed out
+                  and can sign in with just a password (admins are asked to set it up again).
+                </p>
+                <button
+                  type="button"
+                  className="btn-secondary text-sm"
+                  disabled={resetTwoFactorMutation.isPending}
+                  onClick={() => resetTwoFactorMutation.mutate(resetPasswordTarget.id)}
+                >
+                  {resetTwoFactorMutation.isPending ? 'Resetting...' : 'Reset two-factor sign-in'}
+                </button>
+              </div>
+            )}
+
             {!resetSuccess && (
               <div className="space-y-3 mb-4">
                 <div>
@@ -438,8 +483,8 @@ export default function Employees() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="input"
-                    minLength={6}
-                    placeholder="Min 6 characters"
+                    minLength={8}
+                    placeholder="Min 8 characters"
                   />
                 </div>
                 <div>
