@@ -9,14 +9,34 @@ function errMsg(e: unknown) {
 export function BackupCodes({ codes, onDone, doneLabel = 'I saved these codes' }: {
   codes: string[]; onDone: () => void; doneLabel?: string
 }) {
-  const [copied, setCopied] = useState(false)
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const copy = async () => {
+    const text = codes.join('\n')
+    // navigator.clipboard only exists on HTTPS (or localhost); fall back to a hidden text box otherwise.
     try {
-      await navigator.clipboard.writeText(codes.join('\n'))
-      setCopied(true)
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text)
+        setCopyState('copied')
+        return
+      }
     } catch {
-      setCopied(false)
+      // fall through to the fallback
     }
+    const box = document.createElement('textarea')
+    box.value = text
+    box.setAttribute('readonly', '')
+    box.style.position = 'fixed'
+    box.style.opacity = '0'
+    document.body.appendChild(box)
+    box.select()
+    let ok = false
+    try {
+      ok = document.execCommand('copy')
+    } catch {
+      ok = false
+    }
+    document.body.removeChild(box)
+    setCopyState(ok ? 'copied' : 'failed')
   }
   return (
     <div className="space-y-3">
@@ -24,11 +44,16 @@ export function BackupCodes({ codes, onDone, doneLabel = 'I saved these codes' }
         Save these backup codes somewhere safe, such as a password manager. Each one signs you in once if you lose
         your phone. They are shown only now.
       </p>
-      <div className="grid grid-cols-2 gap-2 font-mono text-sm bg-gray-50 border border-gray-200 rounded-lg p-3">
+      <div className="grid grid-cols-2 gap-2 font-mono text-sm bg-gray-50 border border-gray-200 rounded-lg p-3 select-all">
         {codes.map((c) => <span key={c}>{c}</span>)}
       </div>
+      {copyState === 'failed' && (
+        <p className="text-sm text-red-600">Couldn't copy automatically. Select the codes above and copy them by hand.</p>
+      )}
       <div className="flex gap-2">
-        <button type="button" className="btn-secondary flex-1" onClick={copy}>{copied ? 'Copied' : 'Copy codes'}</button>
+        <button type="button" className="btn-secondary flex-1" onClick={copy}>
+          {copyState === 'copied' ? 'Copied' : 'Copy codes'}
+        </button>
         <button type="button" className="btn-primary flex-1" onClick={onDone}>{doneLabel}</button>
       </div>
     </div>
