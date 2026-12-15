@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import type { User } from '../types'
 import * as api from '../services/api'
 
@@ -18,6 +19,9 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  // Cached server data belongs to whoever was signed in; drop it whenever the user changes,
+  // so the next person never sees the previous person's timesheets, balances or settings.
+  const queryClient = useQueryClient()
 
   const loadUser = useCallback(async () => {
     const token = localStorage.getItem('token')
@@ -41,6 +45,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadUser])
 
   const completeLogin = async (accessToken: string) => {
+    queryClient.clear()
     localStorage.setItem('token', accessToken)
     await loadUser()
   }
@@ -53,6 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     localStorage.removeItem('token')
+    queryClient.clear()
     setUser(null)
   }
 
